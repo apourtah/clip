@@ -12,7 +12,7 @@ body{margin:0;background:#E9ECEF;color:#111418;color-scheme:light;font:500 17px/
 main{max-width:560px;margin:auto;padding:24px 16px 48px}
 h1{font-size:32px;line-height:1.1;font-weight:800;margin:0 0 20px}
 label{display:block;font-weight:600;margin:0 0 14px}
-input{display:block;width:100%;min-height:50px;margin-top:6px;padding:10px 12px;border:1px solid #979FAA;border-radius:10px;background:#fff;color:#111418;font:500 17px system-ui,sans-serif}
+input,select{display:block;width:100%;min-height:50px;margin-top:6px;padding:10px 12px;border:1px solid #979FAA;border-radius:10px;background:#fff;color:#111418;font:500 17px system-ui,sans-serif}
 .go{display:block;width:100%;min-height:58px;margin:0 0 12px;padding:16px;border:2px solid #111418;border-radius:12px;background:#111418;color:#fff;font:600 19px/1.2 system-ui,sans-serif;text-align:center;text-decoration:none;cursor:pointer}
 .light{background:transparent;color:#111418}
 .go:disabled,a.go:not([href]){opacity:.4}
@@ -47,7 +47,7 @@ h2{font-size:19px;margin:24px 0 10px}
 <div class="two"><button class="go light" id="text" disabled>Copy text</button><button class="go light" id="quote" disabled>Copy quote link</button></div>
 <p class="words" id="words"></p>
 </section>
-<section id="all" hidden><h1>Posts</h1><div id="list"></div></section>
+<section id="all" hidden><h1>Posts</h1><label id="by">Sort by<select id="sort"></select></label><div id="list"></div></section>
 <p id="say" role="status"></p>
 <div id="pics"></div>
 <button class="go light" id="lock" hidden>Lock</button>
@@ -113,7 +113,7 @@ async function start() {
     const heads = table[0] || [], posts = table.map(c => [(/^\[(\d+)\]/.exec(c[0]) || [])[1], ...c.slice(1)]).filter(c => c[0]);
     if (mine !== turn) return;
     store('repo', repo); store('key', key);
-    $('list').replaceChildren(...posts.map(([n, name, ...cells]) => {
+    const rows = posts.map(([n, name, ...cells]) => {
       const item = document.createElement('div'), row = document.createElement('button'), tick = document.createElement('label'), box = document.createElement('input');
       const mark = () => item.className = box.checked ? 'item done' : 'item';
       row.className = 'row'; row.append(name, ...cells.map((c, k) => Object.assign(document.createElement('small'), {textContent: `${heads[k + 2]}: ${c}`}))); row.onclick = () => show(n, name);
@@ -121,7 +121,18 @@ async function start() {
       box.onchange = () => { store('done', JSON.stringify(box.checked ? [...done(), n] : done().filter(x => x !== n))); mark() };
       tick.className = 'tick'; tick.append(box, 'Posted'); item.append(row, tick);
       return item;
-    }));
+    });
+    // Every column of numbers or dates can be sorted by, highest or newest first
+    const value = c => /^\d{1,2} [A-Z][a-z]{2} \d{4}$/.test(c) ? Date.parse(c) : /^[\d,]+( |$)/.test(c) ? parseInt(c.replace(/,/g, '')) : NaN;
+    const sortable = heads.map((_, k) => k).filter(k => k > 1 && posts.some(p => !isNaN(value(p[k])))), pick = $('sort');
+    pick.replaceChildren(...sortable.map(k => new Option(heads[k])).reverse());
+    if (sortable.some(k => heads[k] === store('sort'))) pick.value = store('sort');
+    const order = () => {
+      const k = heads.indexOf(pick.value), v = i => k < 0 || isNaN(value(posts[i][k])) ? -Infinity : value(posts[i][k]);
+      $('list').replaceChildren(...rows.map((_, i) => i).sort((a, b) => v(a) === v(b) ? a - b : v(b) - v(a)).map(i => rows[i]));
+    };
+    pick.onchange = () => { store('sort', pick.value); order() };
+    $('by').hidden = !sortable.length; order();
     clear(); $('login').hidden = $('post').hidden = true; $('all').hidden = $('lock').hidden = false;
     say(posts.length ? '' : 'No posts yet.');
   } catch (e) {
