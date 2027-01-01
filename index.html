@@ -23,7 +23,7 @@ h2{font-size:19px;margin:24px 0 10px}
 #from{margin:0 0 24px;overflow-wrap:anywhere}#from a{color:#111418}
 .back{min-height:44px;margin:0 0 4px;padding:0;border:0;background:none;color:#111418;font:600 17px system-ui,sans-serif;cursor:pointer}
 .item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:start;border-top:1px solid #C9CED5;padding:14px 0}
-.item.done .row{opacity:.5}
+#old{border-top:1px solid #C9CED5;margin-bottom:12px}#old summary{padding:14px 0;font-size:17px;font-weight:600;cursor:pointer}
 .tick{display:flex;align-items:center;gap:8px;min-height:44px;margin:0;font-size:15px;cursor:pointer}.tick input{width:24px;min-height:24px;height:24px;margin:0;padding:0;accent-color:#111418}
 .row{display:block;width:100%;padding:6px 0;border:0;background:none;color:#111418;font:600 20px/1.3 system-ui,sans-serif;text-align:left;cursor:pointer}
 .row small{display:block;color:#555D68;font-size:15px;font-weight:500}
@@ -48,7 +48,7 @@ h2{font-size:19px;margin:24px 0 10px}
 <div class="two"><button class="go light" id="text" disabled>Copy text</button><button class="go light" id="quote" disabled>Copy quote link</button></div>
 <p class="words" id="words"></p>
 </section>
-<section id="all" hidden><h1>Posts</h1><label id="by">Sort by<select id="sort"></select></label><div id="list"></div></section>
+<section id="all" hidden><h1>Posts</h1><label id="by">Sort by<select id="sort"></select></label><div id="list"></div><details id="old" hidden><summary></summary><div id="gone"></div></details></section>
 <p id="say" role="status"></p>
 <div id="pics"></div>
 <p id="from" hidden><a target="_blank" rel="noopener">Original post</a></p>
@@ -75,7 +75,7 @@ function clear() {
 }
 function lock(why = '') {
   turn++; clear(); repo = key = null; store('repo', null); store('key', null);
-  $('list').replaceChildren(); $('all').hidden = $('post').hidden = $('lock').hidden = true; $('login').hidden = false; $('key').value = ''; say(why);
+  $('list').replaceChildren(); $('gone').replaceChildren(); $('old').open = false; $('all').hidden = $('post').hidden = $('lock').hidden = true; $('login').hidden = false; $('key').value = ''; say(why);
 }
 // Pictures are loaded before the tap: iPhones only allow copying right at the tap.
 function copy(blobs, done) {
@@ -120,10 +120,9 @@ async function start() {
     store('repo', repo); store('key', key);
     const rows = posts.map(([n, name, ...cells]) => {
       const item = document.createElement('div'), row = document.createElement('button'), tick = document.createElement('label'), box = document.createElement('input');
-      const mark = () => item.className = box.checked ? 'item done' : 'item';
-      row.className = 'row'; row.append(`#${n} ${name}`, ...cells.map((c, k) => Object.assign(document.createElement('small'), {textContent: `${heads[k + 2]}: ${c}`}))); row.onclick = () => show(n, `#${n} ${name}`);
-      box.type = 'checkbox'; box.id = `done-${n}`; box.checked = done().includes(n); mark();
-      box.onchange = () => { store('done', JSON.stringify(box.checked ? [...done(), n] : done().filter(x => x !== n))); mark() };
+      item.className = 'item'; row.className = 'row'; row.append(`#${n} ${name}`, ...cells.map((c, k) => Object.assign(document.createElement('small'), {textContent: `${heads[k + 2]}: ${c}`}))); row.onclick = () => show(n, `#${n} ${name}`);
+      box.type = 'checkbox'; box.id = `done-${n}`; box.checked = done().includes(n);
+      box.onchange = () => { store('done', JSON.stringify(box.checked ? [...done(), n] : done().filter(x => x !== n))); order() };
       tick.className = 'tick'; tick.append(box, 'Posted'); item.append(row, tick);
       return item;
     });
@@ -134,12 +133,15 @@ async function start() {
     if (sortable.some(k => heads[k] === store('sort'))) pick.value = store('sort');
     const order = () => {
       const k = heads.indexOf(pick.value), v = i => k < 0 || isNaN(value(posts[i][k])) ? -Infinity : value(posts[i][k]);
-      $('list').replaceChildren(...rows.map((_, i) => i).sort((a, b) => v(a) === v(b) ? a - b : v(b) - v(a)).map(i => rows[i]));
+      const sorted = rows.map((_, i) => i).sort((a, b) => v(a) === v(b) ? a - b : v(b) - v(a)), posted = sorted.filter(i => done().includes(posts[i][0]));
+      // Posted ones wait in the drop-down at the bottom
+      $('list').replaceChildren(...sorted.filter(i => !posted.includes(i)).map(i => rows[i])); $('gone').replaceChildren(...posted.map(i => rows[i]));
+      $('old').hidden = !posted.length; $('old').firstChild.textContent = `Posted (${posted.length})`;
+      say(!posts.length ? 'No posts yet.' : posted.length === posts.length ? 'Everything is posted.' : '');
     };
     pick.onchange = () => { store('sort', pick.value); order() };
-    $('by').hidden = !sortable.length; order();
-    clear(); $('login').hidden = $('post').hidden = true; $('all').hidden = $('lock').hidden = false;
-    say(posts.length ? '' : 'No posts yet.');
+    $('by').hidden = !sortable.length;
+    clear(); $('login').hidden = $('post').hidden = true; $('all').hidden = $('lock').hidden = false; order();
   } catch (e) {
     if (mine !== turn) return;
     if ([401, 403, 404].includes(e.status)) lock('That didn’t open. Check the repository and the key.');
