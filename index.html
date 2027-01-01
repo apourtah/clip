@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Clip</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; connect-src https://api.github.com; form-action 'none'; base-uri 'none'">
+<style>
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:#E9ECEF;color:#111418;color-scheme:light;font:500 17px/1.45 system-ui,sans-serif}
+main{max-width:560px;margin:auto;padding:24px 16px 48px}
+h1{font-size:32px;line-height:1.1;font-weight:800;margin:0 0 20px}
+label{display:block;font-weight:600;margin:0 0 14px}
+input{display:block;width:100%;min-height:50px;margin-top:6px;padding:10px 12px;border:1px solid #979FAA;border-radius:10px;background:#fff;color:#111418;font:500 17px system-ui,sans-serif}
+.go{display:block;width:100%;min-height:58px;margin:0 0 12px;padding:16px;border:2px solid #111418;border-radius:12px;background:#111418;color:#fff;font:600 19px/1.2 system-ui,sans-serif;text-align:center;text-decoration:none;cursor:pointer}
+.light{background:transparent;color:#111418}
+.go:disabled,a.go:not([href]){opacity:.4}
+:focus-visible{outline:3px solid #1558D6;outline-offset:3px}
+h2{font-size:19px;margin:24px 0 10px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.two .go{font-size:17px;padding:14px 8px}
+.words{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 0}
+.back{min-height:44px;margin:0 0 4px;padding:0;border:0;background:none;color:#111418;font:600 17px system-ui,sans-serif;cursor:pointer}
+.row{display:block;width:100%;padding:16px 0;border:0;border-top:1px solid #C9CED5;background:none;color:#111418;font:600 20px/1.3 system-ui,sans-serif;text-align:left;cursor:pointer}
+.row small{display:block;color:#555D68;font-size:15px;font-weight:500}
+#say{position:sticky;bottom:0;margin:12px 0;padding:12px 0;background:#E9ECEF}#say:empty{display:none}
+#pics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:28px}
+#pics button{padding:0;border:1px solid #C9CED5;border-radius:8px;overflow:hidden;background:none;cursor:pointer}
+#pics img{display:block;width:100%}
+</style></head><body><main>
+<form id="login" hidden>
+<h1>Locked</h1>
+<label>Repository<input id="repo" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="owner/name" required></label>
+<label>Key<input id="key" name="password" type="password" autocomplete="current-password" required></label>
+<button class="go">Unlock</button>
+</form>
+<section id="post" hidden>
+<button class="back" id="back">‹ All posts</button>
+<h1 id="name"></h1>
+<button class="go" id="copy" disabled>1. Copy pictures</button>
+<a class="go" id="open">2. Open X, then paste</a>
+<button class="go" id="reply" disabled>3. Copy reply</button>
+<h2>By hand</h2>
+<div class="two"><button class="go light" id="text" disabled>Copy text</button><button class="go light" id="quote" disabled>Copy quote link</button></div>
+<p class="words" id="words"></p>
+</section>
+<section id="all" hidden><h1>Posts</h1><div id="list"></div></section>
+<p id="say" role="status"></p>
+<div id="pics"></div>
+<button class="go light" id="lock" hidden>Lock</button>
+</main>
+<script>
+{
+const $ = id => document.getElementById(id), say = t => { $('say').textContent = t };
+let repo, key, turn = 0, urls = [];
+const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v) } catch { return null } };
+
+async function get(path, kind = 'text') {
+  const r = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, {cache: 'no-store',
+    headers: {Authorization: `Bearer ${key}`, Accept: kind === 'list' ? 'application/vnd.github+json' : 'application/vnd.github.raw+json'}});
+  if (!r.ok) throw Object.assign(Error(`GitHub answered ${r.status} for ${path}`), {status: r.status});
+  return kind === 'text' ? r.text() : kind === 'list' ? r.json() : new Blob([await r.arrayBuffer()], {type: 'image/png'});
+}
+function clear() {
+  urls.forEach(URL.revokeObjectURL); urls = [];
+  $('pics').replaceChildren(); for (const b of ['copy', 'reply', 'text', 'quote']) $(b).disabled = true; $('words').textContent = ''; $('open').removeAttribute('href');
+}
+function lock(why = '') {
+  turn++; clear(); repo = key = null; store('repo', null); store('key', null);
+  $('list').replaceChildren(); $('all').hidden = $('post').hidden = $('lock').hidden = true; $('login').hidden = false; $('key').value = ''; say(why);
+}
+// Pictures are loaded before the tap: iPhones only allow copying right at the tap.
+function copy(blobs, done) {
+  try { navigator.clipboard.write(blobs.map(b => new ClipboardItem({'image/png': b}))).then(() => say(done), failed) } catch (e) { failed(e) }
+}
+const failed = e => say(`Copying didn't work (${e.name}: ${e.message}). Tap a single picture to copy only that one.`);
+
+const words = (id, t, done) => { $(id).onclick = () => navigator.clipboard.writeText(t.trim()).then(() => say(done), failed); $(id).disabled = !t.trim() };
+
+async function show(n, name) {
+  const mine = ++turn, at = `posts/${n}/ready`;
+  clear(); $('name').textContent = name; $('all').hidden = true; $('post').hidden = false; scrollTo(0, 0); say('Loading…');
+  try {
+    const files = (await get(at, 'list')).map(f => f.name), pics = files.filter(f => /^\d+\.png$/.test(f)).sort((a, b) => parseInt(a) - parseInt(b));
+    const [link, text, card, reply, ...blobs] = await Promise.all([get(`${at}/link.txt`), get(`${at}/text.txt`), get(`posts/${n}/card.json`), files.includes('reply.txt') ? get(`${at}/reply.txt`) : '', ...pics.map(p => get(`${at}/${p}`, 'picture'))]);
+    if (mine !== turn) return;
+    if (!link.startsWith('https://x.com/intent/')) throw Error('link.txt is not a link to X');
+    $('open').href = link.trim();
+    blobs.forEach((b, k) => {
+      const button = document.createElement('button'), img = new Image(), url = URL.createObjectURL(b);
+      urls.push(url); img.src = url; img.alt = ''; button.append(img); button.setAttribute('aria-label', `Copy picture ${k + 1}`);
+      button.onclick = () => copy([b], `Picture ${k + 1} copied.`); $('pics').append(button);
+    });
+    $('copy').onclick = () => copy(blobs, `${blobs.length} pictures copied. Open X, press and hold in the text, tap Paste.`);
+    $('copy').disabled = !blobs.length;
+    $('words').textContent = text.trim();
+    words('text', text, 'Text copied.'); words('quote', JSON.parse(card).source || '', 'Quote link copied.'); words('reply', reply, 'Reply copied.');
+    say(`${blobs.length} pictures ready.`);
+  } catch (e) { if (mine === turn) say(e.message) }
+}
+async function start() {
+  const mine = ++turn;
+  say('Loading…');
+  try {
+    const table = await get('posts/README.md'), posts = [...table.matchAll(/^\| *\[(\d+)\]\([^)]*\) *\|([^|]*)\|([^|]*)\|/gm)];
+    if (mine !== turn) return;
+    store('repo', repo); store('key', key);
+    $('list').replaceChildren(...posts.map(([, n, name, when]) => {
+      const row = document.createElement('button'), small = document.createElement('small');
+      row.className = 'row'; small.textContent = when.trim(); row.append(name.trim(), small); row.onclick = () => show(n, name.trim());
+      return row;
+    }));
+    clear(); $('login').hidden = $('post').hidden = true; $('all').hidden = $('lock').hidden = false;
+    say(posts.length ? '' : 'No posts yet.');
+  } catch (e) {
+    if (mine !== turn) return;
+    if ([401, 403, 404].includes(e.status)) lock('That didn’t open. Check the repository and the key.');
+    else { $('login').hidden = !!store('key'); $('lock').hidden = !store('key'); say(`${e.message}. Check the connection and try again.`) }
+  }
+}
+$('login').onsubmit = e => { e.preventDefault(); repo = $('repo').value.trim(); key = $('key').value.trim(); if (/^[\w.-]+\/[\w.-]+$/.test(repo) && /^\w+$/.test(key)) start(); else say('The repository looks like owner/name.') };
+$('back').onclick = start;
+$('lock').onclick = () => lock('Locked. The key is removed from this page.');
+repo = store('repo'); key = store('key');
+if (repo && key) start(); else lock();
+}
+</script></body></html>
