@@ -106,7 +106,7 @@ async function show(n, name) {
     words('quote', source, 'Quote link copied.');
     if (source.startsWith('https://x.com/')) { from.href = source; from.textContent = `Original post: ${source.slice(8)}`; $('from').hidden = false }
     words('reply', reply, 'Reply copied.');
-    say(`${blobs.length} pictures ready.`);
+    say('');
   } catch (e) { if (mine === turn) say(e.message) }
 }
 async function start() {
