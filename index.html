@@ -50,7 +50,7 @@ details{border-top:1px solid #C9CED5}#old{margin-bottom:12px}summary{padding:14p
 <p class="words" id="words"></p>
 <div id="answer" hidden><h2>Reply</h2><p class="words" id="replywords"></p></div>
 </section>
-<section id="all" hidden><h1>Posts</h1><label id="by">Sort by<select id="sort"></select></label><div id="list"></div><details id="wait" hidden><summary></summary><div id="waiting"></div></details><details id="old" hidden><summary></summary><div id="gone"></div></details></section>
+<section id="all" hidden><h1>Posts</h1><label id="by">Sort by<select id="sort"></select></label><div id="list"></div><details id="wait" hidden><summary></summary><div id="waiting"></div></details><details id="old" hidden><summary></summary><div id="gone"></div></details><button class="go light" id="mine">Copy my list</button></section>
 <p id="say" role="status"></p>
 <div id="pics"></div>
 <p id="from" hidden><a target="_blank" rel="noopener">Original post</a></p>
@@ -84,7 +84,7 @@ function lock(why = '') {
 function copy(blobs, done) {
   try { navigator.clipboard.write(blobs.map(b => new ClipboardItem({'image/png': b}))).then(() => say(done), failed) } catch (e) { failed(e) }
 }
-const failed = e => say(`Copying didn't work (${e.name}: ${e.message}). Tap a single picture to copy only that one.`);
+const failed = e => say(`Copying didn't work (${e.name}: ${e.message}). ${$('post').hidden ? 'Try once more.' : 'Tap a single picture to copy only that one.'}`);
 
 const words = (id, t, done) => { $(id).onclick = () => navigator.clipboard.writeText(t.trim()).then(() => say(done), failed); $(id).disabled = !t.trim() };
 
@@ -151,6 +151,10 @@ async function start() {
       $('list').replaceChildren(...of(undefined).map(i => rows[i]));
       for (const m of MARKS) { const these = of(m); $(m[3]).replaceChildren(...these.map(i => rows[i])); $(m[2]).hidden = !these.length; $(m[2]).firstChild.textContent = `${m[1]} (${these.length})` }
       say(!posts.length ? 'No posts yet.' : of(undefined).length ? '' : of(MARKS[1]).length ? 'Nothing new. Some are waiting under Maybe later.' : 'Everything is posted.');
+    };
+    $('mine').onclick = () => {
+      const all = posts.map(p => p[0]), by = k => all.filter(n => marked(k).includes(n)), line = (words, ns) => `${words}: ${ns.join(', ') || 'none'}`;
+      navigator.clipboard.writeText([...MARKS.map(([k, words]) => line(words, by(k))), line('Not marked', all.filter(n => !MARKS.some(([k]) => marked(k).includes(n))))].join('\n')).then(() => say('List copied.'), failed);
     };
     pick.onchange = () => { store('sort', pick.value); order() };
     $('by').hidden = !sortable.length;
