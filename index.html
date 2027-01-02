@@ -62,10 +62,42 @@ const $ = id => document.getElementById(id), say = t => { $('say').textContent =
 let repo, key, turn = 0, urls = [];
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v) } catch { return null } };
 
-// Ticked by hand, kept in this browser only
+// Ticked by hand: kept in this browser, and in the repository's issue "Marks" if the key may write issues
 const marked = k => { try { return JSON.parse(store(k)) || [] } catch { return [] } };
 const MARKS = [['done', 'Posted', 'old', 'gone'], ['later', 'Maybe later', 'wait', 'waiting']];
 
+let note = null, queue = Promise.resolve();
+async function issue(path, body) {
+  const r = await fetch(`https://api.github.com/repos/${repo}/issues${path}`, {cache: 'no-store', method: body ? 'PATCH' : 'GET', body: body && JSON.stringify(body),
+    headers: {Authorization: `Bearer ${key}`, Accept: 'application/vnd.github+json'}});
+  if (!r.ok) throw Object.assign(Error(`GitHub answered ${r.status}`), {status: r.status});
+  return r.json();
+}
+// One save after the other, each with the newest marks
+function save() {
+  store('unsaved', '1');
+  return queue = queue.then(async () => {
+    if (!note || !store('unsaved')) return;
+    const body = JSON.stringify(Object.fromEntries(MARKS.map(([k]) => [k, marked(k)])));
+    try {
+      await issue(`/${note}`, {body});
+      if (body === JSON.stringify(Object.fromEntries(MARKS.map(([k]) => [k, marked(k)])))) store('unsaved', null);
+      $('mine').hidden = true;
+    } catch (e) { $('mine').hidden = false; say([403, 404].includes(e.status) ? 'Kept on this phone only: the key may not write issues yet.' : 'Kept on this phone. It will be saved the next time the list opens.') }
+  });
+}
+// What was saved last wins, unless this browser has something newer
+async function fetchMarks() {
+  note = null;
+  try {
+    const found = (await issue('?state=open&per_page=100')).find(i => i.title === 'Marks');
+    if (!found) return;
+    note = found.number;
+    let there; try { there = JSON.parse(found.body) } catch {}
+    if (there && !store('unsaved')) { MARKS.forEach(([k]) => store(k, JSON.stringify((there[k] || []).map(String)))); $('mine').hidden = true }
+    else return true;
+  } catch { $('mine').hidden = false }
+}
 async function get(path, kind = 'text') {
   const r = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, {cache: 'no-store',
     headers: {Authorization: `Bearer ${key}`, Accept: kind === 'list' ? 'application/vnd.github+json' : 'application/vnd.github.raw+json'}});
@@ -117,7 +149,8 @@ async function start() {
   say('Loading…');
   try {
     // The table's own headings are the labels: number with link, name, then any columns
-    const table = (await get('posts/README.md')).split('\n').filter(l => l.startsWith('|')).map(l => l.split('|').slice(1, -1).map(c => c.trim()));
+    const [page, newer] = await Promise.all([get('posts/README.md'), fetchMarks()]);
+    const table = page.split('\n').filter(l => l.startsWith('|')).map(l => l.split('|').slice(1, -1).map(c => c.trim()));
     const heads = table[0] || [], posts = table.map(c => [(/^\[(\d+)\]/.exec(c[0]) || [])[1], ...c.slice(1)]).filter(c => c[0]);
     if (mine !== turn) return;
     store('repo', repo); store('key', key);
@@ -131,7 +164,7 @@ async function start() {
         box.onchange = () => {
           const on = box.checked;
           MARKS.forEach(([other], i) => { const mine = on && other === k; if (!on && other !== k) return; store(other, JSON.stringify([...marked(other).filter(x => x !== n), ...(mine ? [n] : [])])); boxes[i].checked = mine });
-          order();
+          order(); save();
         };
         tick.className = 'tick'; tick.append(box, words); ticks.append(tick);
         return box;
@@ -158,7 +191,7 @@ async function start() {
     };
     pick.onchange = () => { store('sort', pick.value); order() };
     $('by').hidden = !sortable.length;
-    clear(); $('login').hidden = $('post').hidden = true; $('all').hidden = $('lock').hidden = false; order();
+    clear(); $('login').hidden = $('post').hidden = true; $('all').hidden = $('lock').hidden = false; order(); if (newer) save();
   } catch (e) {
     if (mine !== turn) return;
     if ([401, 403, 404].includes(e.status)) lock('That didn’t open. Check the repository and the key.');
