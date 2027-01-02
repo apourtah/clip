@@ -23,7 +23,7 @@ h2{font-size:19px;margin:24px 0 10px}
 #from{margin:0 0 24px;overflow-wrap:anywhere}#from a{color:#111418}
 .back{min-height:44px;margin:0 0 4px;padding:0;border:0;background:none;color:#111418;font:600 17px system-ui,sans-serif;cursor:pointer}
 .item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:start;border-top:1px solid #C9CED5;padding:14px 0}
-#old{border-top:1px solid #C9CED5;margin-bottom:12px}#old summary{padding:14px 0;font-size:17px;font-weight:600;cursor:pointer}
+details{border-top:1px solid #C9CED5}#old{margin-bottom:12px}summary{padding:14px 0;font-size:17px;font-weight:600;cursor:pointer}
 .tick{display:flex;align-items:center;gap:8px;min-height:44px;margin:0;font-size:15px;cursor:pointer}.tick input{width:24px;min-height:24px;height:24px;margin:0;padding:0;accent-color:#111418}
 .row{display:block;width:100%;padding:6px 0;border:0;background:none;color:#111418;font:600 20px/1.3 system-ui,sans-serif;text-align:left;cursor:pointer}
 .row small{display:block;color:#555D68;font-size:15px;font-weight:500}
@@ -50,7 +50,7 @@ h2{font-size:19px;margin:24px 0 10px}
 <p class="words" id="words"></p>
 <div id="answer" hidden><h2>Reply</h2><p class="words" id="replywords"></p></div>
 </section>
-<section id="all" hidden><h1>Posts</h1><label id="by">Sort by<select id="sort"></select></label><div id="list"></div><details id="old" hidden><summary></summary><div id="gone"></div></details></section>
+<section id="all" hidden><h1>Posts</h1><label id="by">Sort by<select id="sort"></select></label><div id="list"></div><details id="wait" hidden><summary></summary><div id="waiting"></div></details><details id="old" hidden><summary></summary><div id="gone"></div></details></section>
 <p id="say" role="status"></p>
 <div id="pics"></div>
 <p id="from" hidden><a target="_blank" rel="noopener">Original post</a></p>
@@ -63,7 +63,8 @@ let repo, key, turn = 0, urls = [];
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v) } catch { return null } };
 
 // Ticked by hand, kept in this browser only
-const done = () => { try { return JSON.parse(store('done')) || [] } catch { return [] } };
+const marked = k => { try { return JSON.parse(store(k)) || [] } catch { return [] } };
+const MARKS = [['done', 'Posted', 'old', 'gone'], ['later', 'Maybe later', 'wait', 'waiting']];
 
 async function get(path, kind = 'text') {
   const r = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, {cache: 'no-store',
@@ -77,7 +78,7 @@ function clear() {
 }
 function lock(why = '') {
   turn++; clear(); repo = key = null; store('repo', null); store('key', null);
-  $('list').replaceChildren(); $('gone').replaceChildren(); $('old').open = false; $('all').hidden = $('post').hidden = $('lock').hidden = true; $('login').hidden = false; $('key').value = ''; say(why);
+  $('list').replaceChildren(); for (const [, , box, inside] of MARKS) { $(inside).replaceChildren(); $(box).open = false } $('all').hidden = $('post').hidden = $('lock').hidden = true; $('login').hidden = false; $('key').value = ''; say(why);
 }
 // Pictures are loaded before the tap: iPhones only allow copying right at the tap.
 function copy(blobs, done) {
@@ -121,11 +122,21 @@ async function start() {
     if (mine !== turn) return;
     store('repo', repo); store('key', key);
     const rows = posts.map(([n, name, ...cells]) => {
-      const item = document.createElement('div'), row = document.createElement('button'), tick = document.createElement('label'), box = document.createElement('input');
+      const item = document.createElement('div'), row = document.createElement('button'), ticks = document.createElement('div');
       item.className = 'item'; row.className = 'row'; row.append(`#${n} ${name}`, ...cells.map((c, k) => Object.assign(document.createElement('small'), {textContent: `${heads[k + 2]}: ${c}`}))); row.onclick = () => show(n, `#${n} ${name}`);
-      box.type = 'checkbox'; box.id = `done-${n}`; box.checked = done().includes(n);
-      box.onchange = () => { store('done', JSON.stringify(box.checked ? [...done(), n] : done().filter(x => x !== n))); order() };
-      tick.className = 'tick'; tick.append(box, 'Posted'); item.append(row, tick);
+      // One mark at a time: setting one takes the other away
+      const boxes = MARKS.map(([k, words]) => {
+        const tick = document.createElement('label'), box = document.createElement('input');
+        box.type = 'checkbox'; box.id = `${k}-${n}`; box.checked = marked(k).includes(n);
+        box.onchange = () => {
+          const on = box.checked;
+          MARKS.forEach(([other], i) => { const mine = on && other === k; if (!on && other !== k) return; store(other, JSON.stringify([...marked(other).filter(x => x !== n), ...(mine ? [n] : [])])); boxes[i].checked = mine });
+          order();
+        };
+        tick.className = 'tick'; tick.append(box, words); ticks.append(tick);
+        return box;
+      });
+      item.append(row, ticks);
       return item;
     });
     // Every column of numbers or dates can be sorted by, highest or newest first
@@ -135,11 +146,11 @@ async function start() {
     if (sortable.some(k => heads[k] === store('sort'))) pick.value = store('sort');
     const order = () => {
       const k = heads.indexOf(pick.value), v = i => k < 0 || isNaN(value(posts[i][k])) ? -Infinity : value(posts[i][k]);
-      const sorted = rows.map((_, i) => i).sort((a, b) => v(a) === v(b) ? a - b : v(b) - v(a)), posted = sorted.filter(i => done().includes(posts[i][0]));
-      // Posted ones wait in the drop-down at the bottom
-      $('list').replaceChildren(...sorted.filter(i => !posted.includes(i)).map(i => rows[i])); $('gone').replaceChildren(...posted.map(i => rows[i]));
-      $('old').hidden = !posted.length; $('old').firstChild.textContent = `Posted (${posted.length})`;
-      say(!posts.length ? 'No posts yet.' : posted.length === posts.length ? 'Everything is posted.' : '');
+      const sorted = rows.map((_, i) => i).sort((a, b) => v(a) === v(b) ? a - b : v(b) - v(a)), put = sorted.map(i => MARKS.find(([k]) => marked(k).includes(posts[i][0]))), of = m => sorted.filter((_, j) => put[j] === m);
+      // Marked ones wait in the drop-downs at the bottom
+      $('list').replaceChildren(...of(undefined).map(i => rows[i]));
+      for (const m of MARKS) { const these = of(m); $(m[3]).replaceChildren(...these.map(i => rows[i])); $(m[2]).hidden = !these.length; $(m[2]).firstChild.textContent = `${m[1]} (${these.length})` }
+      say(!posts.length ? 'No posts yet.' : of(undefined).length ? '' : of(MARKS[1]).length ? 'Nothing new. Some are waiting under Maybe later.' : 'Everything is posted.');
     };
     pick.onchange = () => { store('sort', pick.value); order() };
     $('by').hidden = !sortable.length;
