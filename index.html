@@ -19,7 +19,7 @@ input,select{display:block;width:100%;min-height:50px;margin-top:6px;padding:10p
 :focus-visible{outline:3px solid #1558D6;outline-offset:3px}
 h2{font-size:19px;margin:24px 0 10px}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.two .go{font-size:17px;padding:14px 8px}
-.words{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 0}
+.words{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 0}#answer{margin-bottom:28px}
 #from{margin:0 0 24px;overflow-wrap:anywhere}#from a{color:#111418}
 .back{min-height:44px;margin:0 0 4px;padding:0;border:0;background:none;color:#111418;font:600 17px system-ui,sans-serif;cursor:pointer}
 .item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:start;border-top:1px solid #C9CED5;padding:14px 0}
@@ -46,7 +46,9 @@ h2{font-size:19px;margin:24px 0 10px}
 <button class="go" id="reply" disabled>3. Copy reply</button>
 <h2>By hand</h2>
 <div class="two"><button class="go light" id="text" disabled>Copy text</button><button class="go light" id="quote" disabled>Copy quote link</button></div>
+<h2>Text</h2>
 <p class="words" id="words"></p>
+<div id="answer" hidden><h2>Reply</h2><p class="words" id="replywords"></p></div>
 </section>
 <section id="all" hidden><h1>Posts</h1><label id="by">Sort by<select id="sort"></select></label><div id="list"></div><details id="old" hidden><summary></summary><div id="gone"></div></details></section>
 <p id="say" role="status"></p>
@@ -71,7 +73,7 @@ async function get(path, kind = 'text') {
 }
 function clear() {
   urls.forEach(URL.revokeObjectURL); urls = [];
-  $('pics').replaceChildren(); for (const b of ['copy', 'reply', 'text', 'quote']) $(b).disabled = true; $('words').textContent = ''; $('from').hidden = true; $('open').removeAttribute('href');
+  $('pics').replaceChildren(); for (const b of ['copy', 'reply', 'text', 'quote']) $(b).disabled = true; $('words').textContent = $('replywords').textContent = ''; $('answer').hidden = true; $('from').hidden = true; $('open').removeAttribute('href');
 }
 function lock(why = '') {
   turn++; clear(); repo = key = null; store('repo', null); store('key', null);
@@ -101,7 +103,7 @@ async function show(n, name) {
     });
     $('copy').onclick = () => copy(blobs, `${blobs.length} pictures copied. Open X, press and hold in the text, tap Paste.`);
     $('copy').disabled = !blobs.length;
-    $('words').textContent = text.trim();
+    $('words').textContent = text.trim(); $('replywords').textContent = reply.trim(); $('answer').hidden = !reply.trim();
     words('text', text, 'Text copied.'); const source = JSON.parse(card).source || '', from = $('from').firstChild;
     words('quote', source, 'Quote link copied.');
     if (source.startsWith('https://x.com/')) { from.href = source; from.textContent = `Original post: ${source.slice(8)}`; $('from').hidden = false }
